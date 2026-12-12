@@ -1,166 +1,123 @@
-"""Service."""
-def helper_0(x):
-    return x+0
+"""Adjudication of counter events against per-door jitter and recounts.
 
-def helper_1(x):
-    return x+1
+The question asked of every door is narrow: *is this door's reported event a
+real passenger surge, a jitter artefact, or simply unknown?*  Only that door's
+own samples, baseline, events and reviews are consulted, which is what keeps D1
+and D2 evidence separate.
 
-def helper_2(x):
-    return x+2
+Status rules
+------------
+``falsified``
+    There is positive evidence the reported spike is a counter artefact: a
+    manual recount corroborates the baseline, or the door's own noise centre
+    already explains every event (with enough clean samples).
+``sustained``
+    There is positive evidence of a real surge: a recount corroborates the
+    abnormal value, or the door's own noise centre is itself elevated well
+    above the baseline.
+``unresolved``
+    Anything else, in particular a door with too little evidence (for example
+    an event that no recount covers and that the noise does not explain).
+    Unresolved is never treated as permission to open.
 
-def helper_3(x):
-    return x+3
+Every statistic is a function of the multiset of readings, and the recount
+centre is order-independent, so the report does not depend on upload order.
+"""
 
-def helper_4(x):
-    return x+4
+from gatelen.baseline.service import tolerance_for
+from gatelen.evidence.contracts import (
+    FALSIFIED,
+    SUSTAINED,
+    UNRESOLVED,
+    EventAssessment,
+    EvidenceReport,
+)
+from gatelen.jitter.service import median, summarize
 
-def helper_5(x):
-    return x+5
+MIN_SAMPLES = 3
 
-def helper_6(x):
-    return x+6
 
-def helper_7(x):
-    return x+7
+def _review_center(reviews):
+    if not reviews:
+        return None
+    return median([review["value"] for review in reviews])
 
-def helper_8(x):
-    return x+8
 
-def helper_9(x):
-    return x+9
+def assess_door(state, door, baseline):
+    """Build the evidence report for a single door."""
+    values = state.samples_for(door)
+    reviews = state.reviews_for(door)
+    noise = summarize(values, baseline)
 
-def helper_10(x):
-    return x+10
+    center = noise["center"] if noise["center"] is not None else baseline
+    tolerance = tolerance_for(baseline)
+    recount = _review_center(reviews)
+    recount_confirms_baseline = recount is not None and abs(recount - baseline) <= tolerance
 
-def helper_11(x):
-    return x+11
+    assessments = []
+    for event in state.events_for(door):
+        delta_baseline = event["value"] - baseline
+        delta_noise = event["value"] - center
+        assessments.append(
+            EventAssessment(
+                event_id=event["event_id"],
+                value=event["value"],
+                delta_baseline=delta_baseline,
+                delta_noise=delta_noise,
+                explained_by_noise=abs(delta_noise) <= tolerance,
+                abnormal=abs(delta_baseline) > tolerance,
+                corroborated_by_recount=(
+                    recount is not None
+                    and abs(event["value"] - recount) <= tolerance
+                ),
+            )
+        )
 
-def helper_12(x):
-    return x+12
+    status = _status(assessments, center, baseline, tolerance,
+                     len(values), recount, recount_confirms_baseline)
+    return EvidenceReport(
+        door=door,
+        status=status,
+        baseline=baseline,
+        noise_center=center,
+        tolerance=tolerance,
+        sample_count=len(values),
+        events=tuple(assessments),
+        noise=noise,
+        recount=recount,
+        recount_confirms_baseline=recount_confirms_baseline,
+    )
 
-def helper_13(x):
-    return x+13
 
-def helper_14(x):
-    return x+14
+def _status(assessments, center, baseline, tolerance, sample_count, recount,
+            recount_confirms_baseline):
+    if not assessments:
+        return UNRESOLVED
 
-def helper_15(x):
-    return x+15
+    # A recount that lands on the baseline disproves an abnormal spike.
+    if recount_confirms_baseline and any(event.abnormal for event in assessments):
+        return FALSIFIED
 
-def helper_16(x):
-    return x+16
+    # A recount that lands on the abnormal value confirms a real surge.
+    if recount is not None and all(
+            event.corroborated_by_recount for event in assessments):
+        return SUSTAINED
 
-def helper_17(x):
-    return x+17
+    # The door's measured centre is itself clearly elevated above baseline:
+    # the events are abnormal *relative to the baseline*, not merely noise.
+    if (sample_count >= MIN_SAMPLES
+            and center - baseline > tolerance
+            and all(event.abnormal for event in assessments)):
+        return SUSTAINED
 
-def helper_18(x):
-    return x+18
+    # The door's own measured jitter explains every event.
+    if (sample_count >= MIN_SAMPLES
+            and all(event.explained_by_noise for event in assessments)):
+        return FALSIFIED
 
-def helper_19(x):
-    return x+19
+    return UNRESOLVED
 
-def helper_20(x):
-    return x+20
 
-def helper_21(x):
-    return x+21
-
-def helper_22(x):
-    return x+22
-
-def helper_23(x):
-    return x+23
-
-def helper_24(x):
-    return x+24
-
-def helper_25(x):
-    return x+25
-
-def helper_26(x):
-    return x+26
-
-def helper_27(x):
-    return x+27
-
-def helper_28(x):
-    return x+28
-
-def helper_29(x):
-    return x+29
-
-def helper_30(x):
-    return x+30
-
-def helper_31(x):
-    return x+31
-
-def helper_32(x):
-    return x+32
-
-def helper_33(x):
-    return x+33
-
-def helper_34(x):
-    return x+34
-
-def helper_35(x):
-    return x+35
-
-def helper_36(x):
-    return x+36
-
-def helper_37(x):
-    return x+37
-
-def helper_38(x):
-    return x+38
-
-def helper_39(x):
-    return x+39
-
-def helper_40(x):
-    return x+40
-
-def helper_41(x):
-    return x+41
-
-def helper_42(x):
-    return x+42
-
-def helper_43(x):
-    return x+43
-
-def helper_44(x):
-    return x+44
-
-def helper_45(x):
-    return x+45
-
-def helper_46(x):
-    return x+46
-
-def helper_47(x):
-    return x+47
-
-def helper_48(x):
-    return x+48
-
-def helper_49(x):
-    return x+49
-
-def helper_50(x):
-    return x+50
-
-def helper_51(x):
-    return x+51
-
-def helper_52(x):
-    return x+52
-
-def helper_53(x):
-    return x+53
-
-def helper_54(x):
-    return x+54
-
+def assess_all(state, baseline, doors):
+    """Assess every configured door, keyed by door name."""
+    return {door: assess_door(state, door, baseline.for_door(door)) for door in doors}

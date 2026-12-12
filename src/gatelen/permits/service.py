@@ -1,166 +1,142 @@
-"""Service."""
-def helper_0(x):
-    return x+0
+"""Door permission policy.
 
-def helper_1(x):
-    return x+1
+Two decisions are offered:
 
-def helper_2(x):
-    return x+2
+``platform-hold``
+    Both doors close.  This is the safe default and the only decision that is
+    always permitted; it never depends on adjudication.
 
-def helper_3(x):
-    return x+3
+``door-permit``
+    Per-door opening.  A door is granted ``open`` only when its *own* evidence
+    is ``falsified`` — that is, positive evidence that the reported spike is a
+    counter artefact.  A door whose evidence is ``unresolved`` (for example a
+    spike no recount covers) stays closed, even inside an otherwise permissive
+    decision.  ``hold`` is the closed state for a door that is not opened.
 
-def helper_4(x):
-    return x+4
+Permits bind to the door scope, each door's evidence status and a digest of the
+ledger state, so a permit cannot be reused for another door or after new
+samples arrive.
+"""
 
-def helper_5(x):
-    return x+5
+from gatelen.evidence.contracts import FALSIFIED
+from gatelen.permits.contracts import (
+    CLOSED,
+    DECISIONS,
+    DOOR_PERMIT,
+    HOLD,
+    OPEN,
+    PLATFORM_HOLD,
+    DoorAction,
+    Permit,
+)
+from gatelen.util import ValidationError, digest, validate_door, validate_name
 
-def helper_6(x):
-    return x+6
+DECISION_PURPOSE = {
+    PLATFORM_HOLD: "close every door while counts are untrusted",
+    DOOR_PERMIT: "admit only doors whose evidence proves the spike is jitter",
+}
 
-def helper_7(x):
-    return x+7
 
-def helper_8(x):
-    return x+8
+def state_digest(state):
+    return digest(state.as_dict())
 
-def helper_9(x):
-    return x+9
 
-def helper_10(x):
-    return x+10
+def decide(state, reports, doors, decision=DOOR_PERMIT):
+    """Evaluate a decision and return the ordered per-door actions."""
+    if decision not in DECISIONS:
+        raise ValidationError(f"unknown decision {decision!r}; expected {list(DECISIONS)}")
+    doors = tuple(doors)
+    actions = []
+    for door in doors:
+        if decision == PLATFORM_HOLD:
+            actions.append(DoorAction(door=door, action=CLOSED))
+        elif reports[door].status == FALSIFIED:
+            actions.append(DoorAction(door=door, action=OPEN))
+        else:
+            actions.append(DoorAction(door=door, action=HOLD))
+    return tuple(actions)
 
-def helper_11(x):
-    return x+11
 
-def helper_12(x):
-    return x+12
+def _content(decision, scope, actions, reports, state_digest_value, reviewed):
+    return {
+        "decision": decision,
+        "scope": list(scope),
+        "actions": [action.as_dict() for action in actions],
+        "evidence_status": {door: reports[door].status for door in scope},
+        "state_digest": state_digest_value,
+        "reviewed": list(reviewed),
+    }
 
-def helper_13(x):
-    return x+13
 
-def helper_14(x):
-    return x+14
+def reviewed_doors(state):
+    """Doors that carry at least one manual recount, sorted for determinism."""
+    seen = {door for door, _ident, _value in state.reviews}
+    return tuple(sorted(seen))
 
-def helper_15(x):
-    return x+15
 
-def helper_16(x):
-    return x+16
+def issue(state, reports, doors, decision=DOOR_PERMIT):
+    """Issue a permit bound to the current ledger state and evidence."""
+    doors = tuple(doors)
+    actions = decide(state, reports, doors, decision)
+    reviewed = reviewed_doors(state)
+    current = state_digest(state)
+    content = _content(decision, doors, actions, reports, current, reviewed)
+    return Permit(
+        permit_id=digest(content),
+        decision=decision,
+        scope=doors,
+        actions=actions,
+        evidence_status=content["evidence_status"],
+        state_digest=current,
+        reviewed=reviewed,
+    )
 
-def helper_17(x):
-    return x+17
 
-def helper_18(x):
-    return x+18
+def verify(permit, state, reports, doors):
+    """Re-check a permit against the current state; returns ``(ok, reason)``."""
+    doors = tuple(doors)
+    if tuple(permit.scope) != doors:
+        return False, "permit scope does not match the door set"
+    if permit.decision not in DECISIONS:
+        return False, "permit decision is unknown"
+    if permit.state_digest != state_digest(state):
+        return False, "permit was issued against a different ledger state"
+    current = {door: reports[door].status for door in doors}
+    if dict(permit.evidence_status) != current:
+        return False, "permit evidence status is stale"
+    expected = decide(state, reports, doors, permit.decision)
+    if tuple(permit.actions) != expected:
+        return False, "permit actions do not follow from current evidence"
+    if tuple(permit.reviewed) != reviewed_doors(state):
+        return False, "permit review set is stale"
+    if permit.decision == PLATFORM_HOLD:
+        if any(action.action != CLOSED for action in permit.actions):
+            return False, "platform-hold permit must close every door"
+    return True, "ok"
 
-def helper_19(x):
-    return x+19
 
-def helper_20(x):
-    return x+20
+def for_door(permit, door, doors):
+    """Return the permit's action for *door*, failing closed if out of scope."""
+    door = validate_door(door, tuple(doors))
+    if door not in tuple(permit.scope):
+        return CLOSED, f"door {door} outside permit scope"
+    action = permit.action_for(door)
+    if action is None:
+        return CLOSED, f"door {door} has no action in permit"
+    return action, "ok"
 
-def helper_21(x):
-    return x+21
 
-def helper_22(x):
-    return x+22
+def authorize(permit, state, reports, door, doors):
+    """Authorise a single door against *permit*; fails closed.
 
-def helper_23(x):
-    return x+23
-
-def helper_24(x):
-    return x+24
-
-def helper_25(x):
-    return x+25
-
-def helper_26(x):
-    return x+26
-
-def helper_27(x):
-    return x+27
-
-def helper_28(x):
-    return x+28
-
-def helper_29(x):
-    return x+29
-
-def helper_30(x):
-    return x+30
-
-def helper_31(x):
-    return x+31
-
-def helper_32(x):
-    return x+32
-
-def helper_33(x):
-    return x+33
-
-def helper_34(x):
-    return x+34
-
-def helper_35(x):
-    return x+35
-
-def helper_36(x):
-    return x+36
-
-def helper_37(x):
-    return x+37
-
-def helper_38(x):
-    return x+38
-
-def helper_39(x):
-    return x+39
-
-def helper_40(x):
-    return x+40
-
-def helper_41(x):
-    return x+41
-
-def helper_42(x):
-    return x+42
-
-def helper_43(x):
-    return x+43
-
-def helper_44(x):
-    return x+44
-
-def helper_45(x):
-    return x+45
-
-def helper_46(x):
-    return x+46
-
-def helper_47(x):
-    return x+47
-
-def helper_48(x):
-    return x+48
-
-def helper_49(x):
-    return x+49
-
-def helper_50(x):
-    return x+50
-
-def helper_51(x):
-    return x+51
-
-def helper_52(x):
-    return x+52
-
-def helper_53(x):
-    return x+53
-
-def helper_54(x):
-    return x+54
-
+    Returns ``(ok, result)`` where *result* is the door's action when ``ok`` is
+    true and the rejection reason when it is false.
+    """
+    door = validate_name(door)
+    ok, reason = verify(permit, state, reports, doors)
+    if not ok:
+        return False, reason
+    action, scope_reason = for_door(permit, door, doors)
+    if action == CLOSED and scope_reason != "ok":
+        return False, scope_reason
+    return True, action

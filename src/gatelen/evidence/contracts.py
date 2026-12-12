@@ -1,61 +1,65 @@
-"""Contracts."""
-FIELD_0=0
-FIELD_1=1
-FIELD_2=2
-FIELD_3=3
-FIELD_4=4
-FIELD_5=5
-FIELD_6=6
-FIELD_7=7
-FIELD_8=8
-FIELD_9=9
-FIELD_10=10
-FIELD_11=11
-FIELD_12=12
-FIELD_13=13
-FIELD_14=14
-FIELD_15=15
-FIELD_16=16
-FIELD_17=17
-FIELD_18=18
-FIELD_19=19
-FIELD_20=20
-FIELD_21=21
-FIELD_22=22
-FIELD_23=23
-FIELD_24=24
-FIELD_25=25
-FIELD_26=26
-FIELD_27=27
-FIELD_28=28
-FIELD_29=29
-FIELD_30=30
-FIELD_31=31
-FIELD_32=32
-FIELD_33=33
-FIELD_34=34
-FIELD_35=35
-FIELD_36=36
-FIELD_37=37
-FIELD_38=38
-FIELD_39=39
-FIELD_40=40
-FIELD_41=41
-FIELD_42=42
-FIELD_43=43
-FIELD_44=44
-FIELD_45=45
-FIELD_46=46
-FIELD_47=47
-FIELD_48=48
-FIELD_49=49
-FIELD_50=50
-FIELD_51=51
-FIELD_52=52
-FIELD_53=53
-FIELD_54=54
-FIELD_55=55
-FIELD_56=56
-FIELD_57=57
-FIELD_58=58
-FIELD_59=59
+"""Evidence contracts.
+
+Each report is bound to exactly one door.  Reports never embed another door's
+readings, so evidence for D1 and D2 cannot be confused by construction.
+"""
+
+from dataclasses import dataclass, field
+
+FALSIFIED = "falsified"
+UNRESOLVED = "unresolved"
+SUSTAINED = "sustained"
+
+STATUSES = (FALSIFIED, UNRESOLVED, SUSTAINED)
+
+
+@dataclass(frozen=True)
+class EventAssessment:
+    event_id: str
+    value: int
+    delta_baseline: int
+    delta_noise: int
+    explained_by_noise: bool
+    abnormal: bool
+    corroborated_by_recount: bool
+
+    def as_dict(self):
+        return {
+            "event_id": self.event_id,
+            "value": self.value,
+            "delta_baseline": self.delta_baseline,
+            "delta_noise": self.delta_noise,
+            "explained_by_noise": self.explained_by_noise,
+            "abnormal": self.abnormal,
+            "corroborated_by_recount": self.corroborated_by_recount,
+        }
+
+
+@dataclass(frozen=True)
+class EvidenceReport:
+    """Adjudication of one door's events against that door's own noise."""
+
+    door: str
+    status: str
+    baseline: int
+    noise_center: int
+    tolerance: int
+    sample_count: int
+    events: tuple = ()
+    noise: dict = field(default_factory=dict)
+    recount: object = None
+    recount_confirms_baseline: bool = False
+
+    def as_dict(self):
+        return {
+            "door": self.door,
+            "status": self.status,
+            "baseline": self.baseline,
+            "noise_center": self.noise_center,
+            "tolerance": self.tolerance,
+            "sample_count": self.sample_count,
+            "events": [event.as_dict() for event in self.events],
+            "noise": dict(self.noise),
+            "recount": self.recount,
+            "recount_confirms_baseline": self.recount_confirms_baseline,
+        }

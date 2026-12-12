@@ -1,166 +1,95 @@
-"""Service."""
-def helper_0(x):
-    return x+0
+"""Deterministic, order-invariant ledger.
 
-def helper_1(x):
-    return x+1
+Records are folded so that the resulting state depends only on the *multiset*
+of accepted records, never on arrival order:
 
-def helper_2(x):
-    return x+2
+* **identified** records (``sample_id`` / ``event_id`` / ``review_id``) collapse
+  to one entry per ``(door, id)`` keeping the largest value, so a retried upload
+  is idempotent;
+* **anonymous** records are kept as a multiset keyed by ``(door, value)`` with a
+  multiplicity, so genuine repeated readings survive and a replayed snapshot
+  reproduces exactly the same counts.
 
-def helper_3(x):
-    return x+3
+The fold is commutative, associative and idempotent.  Emission is always sorted,
+so the ledger state, its digest and any permit derived from it are identical
+under every upload order and after a restart.
+"""
 
-def helper_4(x):
-    return x+4
+from gatelen.ledger.contracts import LedgerState
+from gatelen.util import digest
 
-def helper_5(x):
-    return x+5
+_KINDS = ("samples", "events", "reviews")
+_FIELDS = {"samples": "sample_id", "events": "event_id", "reviews": "review_id"}
 
-def helper_6(x):
-    return x+6
 
-def helper_7(x):
-    return x+7
+class _Kind:
+    """Per-kind fold state: identified values plus an anonymous multiset."""
 
-def helper_8(x):
-    return x+8
+    __slots__ = ("identified", "anonymous")
 
-def helper_9(x):
-    return x+9
+    def __init__(self):
+        self.identified = {}  # (door, id) -> value
+        self.anonymous = {}   # (door, value) -> count
 
-def helper_10(x):
-    return x+10
+    def add(self, door, ident, value):
+        if ident:
+            current = self.identified.get((door, ident))
+            if current is None or value > current:
+                self.identified[(door, ident)] = value
+        else:
+            key = (door, value)
+            self.anonymous[key] = self.anonymous.get(key, 0) + 1
 
-def helper_11(x):
-    return x+11
+    def triples(self):
+        out = [(door, ident, value) for (door, ident), value in self.identified.items()]
+        for (door, value), count in self.anonymous.items():
+            out.extend((door, "", value) for _ in range(count))
+        out.sort()
+        return tuple(out)
 
-def helper_12(x):
-    return x+12
 
-def helper_13(x):
-    return x+13
+class Ledger:
+    """Mutable accumulator that can be rebuilt from its own snapshot."""
 
-def helper_14(x):
-    return x+14
+    def __init__(self, doors):
+        self.doors = tuple(doors)
+        self._kinds = {kind: _Kind() for kind in _KINDS}
 
-def helper_15(x):
-    return x+15
+    def apply(self, accepted):
+        """Apply an ``intake.normalize`` result to the ledger."""
+        for kind in _KINDS:
+            field = _FIELDS[kind]
+            state = self._kinds[kind]
+            for record in accepted.get(kind, ()):
+                state.add(record.door, getattr(record, field), record.value)
+        return self
 
-def helper_16(x):
-    return x+16
+    def state(self):
+        return LedgerState(
+            samples=self._kinds["samples"].triples(),
+            events=self._kinds["events"].triples(),
+            reviews=self._kinds["reviews"].triples(),
+        )
 
-def helper_17(x):
-    return x+17
+    def snapshot(self):
+        """Persistable snapshot: plain data plus a digest of that data."""
+        data = self.state().as_dict()
+        return {"ledger": data, "digest": digest(data)}
 
-def helper_18(x):
-    return x+18
-
-def helper_19(x):
-    return x+19
-
-def helper_20(x):
-    return x+20
-
-def helper_21(x):
-    return x+21
-
-def helper_22(x):
-    return x+22
-
-def helper_23(x):
-    return x+23
-
-def helper_24(x):
-    return x+24
-
-def helper_25(x):
-    return x+25
-
-def helper_26(x):
-    return x+26
-
-def helper_27(x):
-    return x+27
-
-def helper_28(x):
-    return x+28
-
-def helper_29(x):
-    return x+29
-
-def helper_30(x):
-    return x+30
-
-def helper_31(x):
-    return x+31
-
-def helper_32(x):
-    return x+32
-
-def helper_33(x):
-    return x+33
-
-def helper_34(x):
-    return x+34
-
-def helper_35(x):
-    return x+35
-
-def helper_36(x):
-    return x+36
-
-def helper_37(x):
-    return x+37
-
-def helper_38(x):
-    return x+38
-
-def helper_39(x):
-    return x+39
-
-def helper_40(x):
-    return x+40
-
-def helper_41(x):
-    return x+41
-
-def helper_42(x):
-    return x+42
-
-def helper_43(x):
-    return x+43
-
-def helper_44(x):
-    return x+44
-
-def helper_45(x):
-    return x+45
-
-def helper_46(x):
-    return x+46
-
-def helper_47(x):
-    return x+47
-
-def helper_48(x):
-    return x+48
-
-def helper_49(x):
-    return x+49
-
-def helper_50(x):
-    return x+50
-
-def helper_51(x):
-    return x+51
-
-def helper_52(x):
-    return x+52
-
-def helper_53(x):
-    return x+53
-
-def helper_54(x):
-    return x+54
-
+    @classmethod
+    def from_snapshot(cls, snapshot, doors):
+        """Rebuild a ledger from a snapshot, verifying its digest first."""
+        if not isinstance(snapshot, dict) or "ledger" not in snapshot:
+            raise ValueError("snapshot must be an object with a 'ledger' field")
+        data = snapshot["ledger"]
+        if digest(data) != snapshot.get("digest"):
+            raise ValueError("snapshot digest mismatch")
+        ledger = cls(doors)
+        for kind in _KINDS:
+            field = _FIELDS[kind]
+            state = ledger._kinds[kind]
+            for record in data.get(kind, ()):
+                if not isinstance(record, dict) or "door" not in record or "value" not in record:
+                    raise ValueError(f"malformed {kind} record in snapshot")
+                state.add(record["door"], record.get(field, "") or "", record["value"])
+        return ledger
